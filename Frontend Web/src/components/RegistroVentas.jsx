@@ -349,6 +349,10 @@ export default function RegistroVentas() {
 
     // Imprimir reporte
     const imprimirReporte = () => {
+      if (cargandoReporte || !datosReporte) {
+        showToast('Espera mientras se cargan los datos del reporte...', 'error');
+        return;
+      }
       window.print();
     };
 
@@ -902,10 +906,10 @@ export default function RegistroVentas() {
 
         {/* Modal Generador de Reporte (Imprimible y Dinámico) */}
         {reporteModalOpen && (
-          <div className="fixed inset-0 z-50 overflow-y-auto bg-black/80 backdrop-blur-sm animate-fade-in flex justify-center items-center p-4 sm:p-6 md:p-8 print:p-0 print:bg-white print:fixed print:inset-0 print:overflow-visible">
+          <div className="fixed inset-0 z-50 overflow-y-auto bg-black/80 backdrop-blur-sm animate-fade-in flex justify-center items-center p-4 sm:p-6 md:p-8 print:static print:p-0 print:m-0 print:bg-transparent print:overflow-visible print:block">
             <div
               id="reporte-venta-imprimible"
-              className="glass-panel w-full max-w-4xl rounded-2xl border border-slate-700/80 shadow-2xl relative my-auto max-h-[85vh] flex flex-col overflow-hidden print:max-h-none print:border-none print:shadow-none print:overflow-visible"
+              className="glass-panel w-full max-w-4xl rounded-2xl border border-slate-700/80 shadow-2xl relative my-auto max-h-[85vh] flex flex-col overflow-hidden print:max-h-none print:h-auto print:border-none print:shadow-none print:overflow-visible print:block print:w-full print:m-0 print:p-0 print:bg-white print:text-black"
             >
               {/* Cabecera del reporte (Fija arriba para no perder de vista los botones) */}
               <div className="flex items-center justify-between px-6 py-4 md:px-8 md:py-5 border-b border-slate-700/60 bg-slate-900/95 backdrop-blur-md shrink-0 print:border-b-2 print:border-black print:bg-transparent print:p-0 print:pb-4 print:mb-6">
@@ -1088,7 +1092,7 @@ export default function RegistroVentas() {
               </div>
 
               {/* Contenido con scroll independiente */}
-              <div className="p-6 md:p-8 overflow-y-auto flex-1 space-y-6 print:space-y-4 print:p-0 print:overflow-visible">
+              <div className="p-6 md:p-8 overflow-y-auto flex-1 space-y-6 print:space-y-6 print:p-0 print:overflow-visible print:h-auto print:block print:max-h-none">
                 {cargandoReporte ? (
                   <div className="py-20 flex flex-col items-center justify-center gap-3 text-slate-400 no-print">
                     <RefreshCw size={28} className="animate-spin text-indigo-400" />
@@ -1126,6 +1130,11 @@ export default function RegistroVentas() {
                                     <div className="space-y-2">
                                       <h4 className="text-xs font-bold text-slate-300 uppercase tracking-wider print:text-black">
                                         Detalles de Venta (Órdenes y Platillos)
+                                        {datosReporte.resumen?.total_ordenes > (datosReporte.ventas?.length || 0) && (
+                                          <span className="text-[10px] lowercase font-normal text-slate-400 print:text-gray-600 ml-1">
+                                            (mostrando {datosReporte.ventas.length} de {datosReporte.resumen.total_ordenes})
+                                          </span>
+                                        )}
                                       </h4>
                                       <div className="overflow-hidden rounded-xl border border-slate-800 print:border-gray-300">
                                         <table className="w-full text-left text-xs">
@@ -1141,7 +1150,10 @@ export default function RegistroVentas() {
                                                 {(!datosReporte.ventas || datosReporte.ventas.length === 0) ? (
                                                   <tr>
                                                     <td colSpan={4} className="py-3 px-3 text-center text-slate-500">
-                                                      No hay ventas registradas en el período seleccionado.
+                                                      <div className="py-4">
+                                                        <p className="font-semibold text-sm text-slate-300 print:text-black">No se encontraron ventas en el período seleccionado.</p>
+                                                        <p className="text-xs text-slate-500 print:text-gray-600 mt-1">Prueba seleccionando "Este Mes" o "Todo" en el filtro de arriba para visualizar los registros.</p>
+                                                      </div>
                                                     </td>
                                                   </tr>
                                             ) : (

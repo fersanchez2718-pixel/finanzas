@@ -343,7 +343,7 @@ const getReporte = async (req, res) => {
       paramsDetalle
     );
 
-    // Listado de ventas en el período para la tabla del reporte
+    // Listado de ventas en el período para la tabla del reporte (limitado a 100 más recientes para rendimiento e impresión)
     const [ventasRows] = await pool.query(
       `SELECT 
         v.id_venta,
@@ -352,7 +352,8 @@ const getReporte = async (req, res) => {
         v.metodo_pago
       FROM ventas v
       ${whereClause}
-      ORDER BY v.fecha_venta DESC, v.id_venta DESC`,
+      ORDER BY v.fecha_venta DESC, v.id_venta DESC
+      LIMIT 100`,
       params
     );
 
