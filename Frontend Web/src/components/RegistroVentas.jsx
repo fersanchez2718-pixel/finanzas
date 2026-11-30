@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { API_BASE } from '../utils/api';
 import {
   BadgeDollarSign,
@@ -104,6 +105,7 @@ export default function RegistroVentas() {
       if (data.success) {
         setVentas(data.data);
         setResumen(data.resumen);
+        return data.data;
       } else {
         setError(data.message || 'Error al obtener ventas');
       }
@@ -113,6 +115,7 @@ export default function RegistroVentas() {
     } finally {
       setLoading(false);
     }
+    return [];
   };
 
   const cargarProductos = async () => {
@@ -288,8 +291,79 @@ export default function RegistroVentas() {
     }
   };
 
+    // Calcular datos del reporte de manera local e inmediata con las ventas en memoria
+    const calcularReporteLocal = (filtros = reporteFiltroFechas, listaVentas = ventas) => {
+      const list = Array.isArray(listaVentas) ? listaVentas : [];
+
+      let filtradas = list.filter(v => {
+        if (!v) return false;
+        const fVenta = v.fecha_venta || '';
+        if (filtros.fecha_inicio && fVenta < filtros.fecha_inicio) return false;
+        if (filtros.fecha_fin && fVenta > filtros.fecha_fin) return false;
+        if (filtros.metodo_pago && filtros.metodo_pago !== 'Todos' && v.metodo_pago !== filtros.metodo_pago) return false;
+        return true;
+      });
+
+      // Ordenar por fecha y id descendente
+      filtradas.sort((a, b) => {
+        const cmp = (b.fecha_venta || '').localeCompare(a.fecha_venta || '');
+        if (cmp !== 0) return cmp;
+        return (Number(b.id_venta) || 0) - (Number(a.id_venta) || 0);
+      });
+
+      const total_ordenes = filtradas.length;
+      const total_recaudado = filtradas.reduce((sum, v) => sum + (parseFloat(v.total) || 0), 0);
+      const promedio_orden = total_ordenes > 0 ? total_recaudado / total_ordenes : 0;
+
+      // Métodos de pago
+      const metodosMap = {};
+      filtradas.forEach(v => {
+        const m = v.metodo_pago || 'Otro';
+        if (!metodosMap[m]) metodosMap[m] = { metodo_pago: m, cantidad: 0, monto: 0 };
+        metodosMap[m].cantidad += 1;
+        metodosMap[m].monto += parseFloat(v.total) || 0;
+      });
+      const metodos = Object.values(metodosMap).sort((a, b) => b.monto - a.monto);
+
+      // Top platillos
+      const prodMap = {};
+      filtradas.forEach(v => {
+        if (Array.isArray(v.detalles)) {
+          v.detalles.forEach(d => {
+            const nom = d.nombre_producto || 'Platillo';
+            if (!prodMap[nom]) {
+              prodMap[nom] = { nombre_producto: nom, total_vendido: 0, ingresos_generados: 0 };
+            }
+            prodMap[nom].total_vendido += Number(d.cantidad) || 0;
+            prodMap[nom].ingresos_generados += parseFloat(d.subtotal) || (Number(d.cantidad || 0) * parseFloat(d.precio_unitario || 0));
+          });
+        }
+      });
+      const topProductos = Object.values(prodMap)
+        .sort((a, b) => b.total_vendido - a.total_vendido)
+        .slice(0, 5);
+
+      return {
+        rango: { fecha_inicio: filtros.fecha_inicio || null, fecha_fin: filtros.fecha_fin || null },
+        metodo_pago: filtros.metodo_pago || 'Todos',
+        resumen: {
+          total_ordenes,
+          total_recaudado: total_recaudado.toFixed(2),
+          promedio_orden: promedio_orden.toFixed(2)
+        },
+        metodos,
+        topProductos,
+        ventas: filtradas
+      };
+    };
+
     // Consultar reporte dinámico con filtros de fecha y método
-    const consultarReporte = async (filtros = reporteFiltroFechas) => {
+    const consultarReporte = async (filtros = reporteFiltroFechas, listaVentas = ventas) => {
+      // 1. Mostrar de inmediato con cálculo local reactivo (0ms de espera)
+      const datosLocales = calcularReporteLocal(filtros, listaVentas);
+      setDatosReporte(datosLocales);
+
+      // 2. Refrescar en segundo plano con el backend si está en línea
       setCargandoReporte(true);
       try {
         const params = new URLSearchParams();
@@ -300,22 +374,29 @@ export default function RegistroVentas() {
         }
 
         const res = await fetch(`${API_VENTAS}/reporte?${params.toString()}`);
-        const data = await res.json();
-        if (data.success) {
-          setDatosReporte(data.reporte);
+        if (res.ok) {
+          const data = await res.json();
+          if (data.success && data.reporte) {
+            setDatosReporte(data.reporte);
+          }
         }
       } catch (err) {
-        console.error('Error al cargar reporte:', err);
-        showToast('Error al consultar el reporte', 'error');
+        console.warn('Reporte generado en modo local/offline:', err);
       } finally {
         setCargandoReporte(false);
       }
     };
 
     // Abrir reporte
-    const abrirReporte = () => {
+    const abrirReporte = async () => {
+      let listaActual = ventas;
+      if (!listaActual || listaActual.length === 0) {
+        listaActual = await cargarVentas();
+      }
+      const reporteInicial = calcularReporteLocal(reporteFiltroFechas, listaActual || []);
+      setDatosReporte(reporteInicial);
       setReporteModalOpen(true);
-      consultarReporte(reporteFiltroFechas);
+      consultarReporte(reporteFiltroFechas, listaActual || []);
     };
 
     // Atajos rápidos de fechas para el reporte
@@ -344,14 +425,14 @@ export default function RegistroVentas() {
         fecha_fin: fin
       };
       setReporteFiltroFechas(nuevosFiltros);
-      consultarReporte(nuevosFiltros);
+      consultarReporte(nuevosFiltros, ventas);
     };
 
     // Imprimir reporte
     const imprimirReporte = () => {
-      if (cargandoReporte || !datosReporte) {
-        showToast('Espera mientras se cargan los datos del reporte...', 'error');
-        return;
+      if (!datosReporte) {
+        const rep = calcularReporteLocal(reporteFiltroFechas, ventas);
+        setDatosReporte(rep);
       }
       window.print();
     };
@@ -364,6 +445,8 @@ export default function RegistroVentas() {
         v.fecha_venta.includes(busqueda);
       return coincideMetodo && (busqueda === '' || coincideBusqueda);
     });
+
+    const reporteVisible = datosReporte || calcularReporteLocal(reporteFiltroFechas, ventas);
 
     return (
       <div className="w-full flex flex-col gap-6 animation-fade-in pb-12">
@@ -675,8 +758,8 @@ export default function RegistroVentas() {
         </div>
 
         {/* Modal Crear / Editar Venta */}
-        {modalOpen && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm animate-fade-in">
+        {modalOpen && typeof document !== 'undefined' && createPortal(
+          <div className="fixed inset-0 top-0 left-0 w-screen h-screen z-[99999] flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm animate-fade-in">
             <div className="glass-panel w-full max-w-xl rounded-2xl p-6 border border-slate-700/80 shadow-2xl relative max-h-[90vh] overflow-y-auto">
               <div className="flex items-center justify-between pb-4 mb-4 border-b border-slate-700/60">
                 <div className="flex items-center gap-2.5">
@@ -867,12 +950,13 @@ export default function RegistroVentas() {
                 </div>
               </form>
             </div>
-          </div>
+          </div>,
+          document.body
         )}
 
         {/* Modal Confirmación de Eliminación */}
-        {deleteModalOpen && ventaAEliminar && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm animate-fade-in">
+        {deleteModalOpen && ventaAEliminar && typeof document !== 'undefined' && createPortal(
+          <div className="fixed inset-0 top-0 left-0 w-screen h-screen z-[99999] flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm animate-fade-in">
             <div className="glass-panel w-full max-w-md rounded-2xl p-6 border border-rose-500/30 shadow-2xl text-center">
               <div className="w-12 h-12 rounded-full bg-rose-500/10 text-rose-400 flex items-center justify-center mx-auto mb-4 border border-rose-500/20">
                 <Trash2 size={24} />
@@ -901,15 +985,21 @@ export default function RegistroVentas() {
                 </button>
               </div>
             </div>
-          </div>
+          </div>,
+          document.body
         )}
 
         {/* Modal Generador de Reporte (Imprimible y Dinámico) */}
-        {reporteModalOpen && (
-          <div className="fixed inset-0 z-50 overflow-y-auto bg-black/80 backdrop-blur-sm animate-fade-in flex justify-center items-center p-4 sm:p-6 md:p-8 print:static print:p-0 print:m-0 print:bg-transparent print:overflow-visible print:block">
+        {reporteModalOpen && typeof document !== 'undefined' && createPortal(
+          <div
+            className="fixed inset-0 top-0 left-0 w-screen h-screen z-[99999] flex items-center justify-center p-3 sm:p-6 bg-black/80 backdrop-blur-md animate-fade-in print:static print:p-0 print:m-0 print:bg-transparent print:overflow-visible print:block print:w-full print:h-auto"
+            onClick={(e) => {
+              if (e.target === e.currentTarget) setReporteModalOpen(false);
+            }}
+          >
             <div
               id="reporte-venta-imprimible"
-              className="glass-panel w-full max-w-4xl rounded-2xl border border-slate-700/80 shadow-2xl relative my-auto max-h-[85vh] flex flex-col overflow-hidden print:max-h-none print:h-auto print:border-none print:shadow-none print:overflow-visible print:block print:w-full print:m-0 print:p-0 print:bg-white print:text-black"
+              className="glass-panel w-full max-w-4xl rounded-2xl border border-slate-700/80 shadow-2xl relative max-h-[92vh] flex flex-col overflow-hidden bg-slate-900 text-slate-100 print:max-h-none print:h-auto print:border-none print:shadow-none print:overflow-visible print:block print:w-full print:m-0 print:p-0 print:bg-white print:text-black"
             >
               {/* Cabecera del reporte (Fija arriba para no perder de vista los botones) */}
               <div className="flex items-center justify-between px-6 py-4 md:px-8 md:py-5 border-b border-slate-700/60 bg-slate-900/95 backdrop-blur-md shrink-0 print:border-b-2 print:border-black print:bg-transparent print:p-0 print:pb-4 print:mb-6">
@@ -920,14 +1010,14 @@ export default function RegistroVentas() {
                   </h2>
                     <p className="text-xs text-slate-400 print:text-gray-600 mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
                       <span>Generado el {new Date().toLocaleDateString('es-MX', { day: '2-digit', month: '2-digit', year: 'numeric' })} • FoodERP</span>
-                      {datosReporte?.rango && (
+                      {reporteVisible?.rango && (
                         <span className="font-semibold text-indigo-400 print:text-black">
-                          • Período: {datosReporte.rango.fecha_inicio ? datosReporte.rango.fecha_inicio : 'Histórico'} al {datosReporte.rango.fecha_fin ? datosReporte.rango.fecha_fin : 'Presente'}
+                          • Período: {reporteVisible.rango.fecha_inicio ? reporteVisible.rango.fecha_inicio : 'Histórico'} al {reporteVisible.rango.fecha_fin ? reporteVisible.rango.fecha_fin : 'Presente'}
                         </span>
                       )}
-                      {datosReporte?.metodo_pago && datosReporte.metodo_pago !== 'Todos' && (
+                      {reporteVisible?.metodo_pago && reporteVisible.metodo_pago !== 'Todos' && (
                         <span className="font-semibold text-emerald-400 print:text-black">
-                          • Pago: {datosReporte.metodo_pago}
+                          • Pago: {reporteVisible.metodo_pago}
                         </span>
                       )}
                     </p>
@@ -1093,12 +1183,12 @@ export default function RegistroVentas() {
 
               {/* Contenido con scroll independiente */}
               <div className="p-6 md:p-8 overflow-y-auto flex-1 space-y-6 print:space-y-6 print:p-0 print:overflow-visible print:h-auto print:block print:max-h-none">
-                {cargandoReporte ? (
+                {cargandoReporte && (!reporteVisible || (reporteVisible.ventas.length === 0 && ventas.length === 0)) ? (
                   <div className="py-20 flex flex-col items-center justify-center gap-3 text-slate-400 no-print">
                     <RefreshCw size={28} className="animate-spin text-indigo-400" />
                     <p className="text-sm">Generando reporte dinámico...</p>
                   </div>
-                ) : datosReporte ? (
+                ) : (
                   <div className="space-y-6 print:space-y-4">
                     {/* Métricas clave */}
                         {seccionesReporte.metricas && (
@@ -1106,19 +1196,19 @@ export default function RegistroVentas() {
                       <div className="p-4 rounded-xl bg-slate-900/60 border border-slate-800 text-center print:bg-gray-100 print:border-gray-300">
                         <p className="text-[11px] font-semibold text-slate-400 uppercase print:text-gray-600">Total Recaudado</p>
                         <h4 className="text-xl font-bold font-mono text-emerald-400 print:text-black mt-1">
-                          ${Number(datosReporte.resumen.total_recaudado).toLocaleString('es-MX', { minimumFractionDigits: 2 })}
+                          ${Number(reporteVisible.resumen.total_recaudado).toLocaleString('es-MX', { minimumFractionDigits: 2 })}
                         </h4>
                       </div>
                       <div className="p-4 rounded-xl bg-slate-900/60 border border-slate-800 text-center print:bg-gray-100 print:border-gray-300">
                         <p className="text-[11px] font-semibold text-slate-400 uppercase print:text-gray-600">Órdenes Atendidas</p>
                         <h4 className="text-xl font-bold text-white print:text-black mt-1">
-                          {datosReporte.resumen.total_ordenes}
+                          {reporteVisible.resumen.total_ordenes}
                         </h4>
                       </div>
                       <div className="p-4 rounded-xl bg-slate-900/60 border border-slate-800 text-center print:bg-gray-100 print:border-gray-300">
                         <p className="text-[11px] font-semibold text-slate-400 uppercase print:text-gray-600">Ticket Medio</p>
                         <h4 className="text-xl font-bold font-mono text-indigo-400 print:text-black mt-1">
-                          ${Number(datosReporte.resumen.promedio_orden).toLocaleString('es-MX', { minimumFractionDigits: 2 })}
+                          ${Number(reporteVisible.resumen.promedio_orden).toLocaleString('es-MX', { minimumFractionDigits: 2 })}
                         </h4>
                       </div>
                     </div>
@@ -1130,9 +1220,9 @@ export default function RegistroVentas() {
                                     <div className="space-y-2">
                                       <h4 className="text-xs font-bold text-slate-300 uppercase tracking-wider print:text-black">
                                         Detalles de Venta (Órdenes y Platillos)
-                                        {datosReporte.resumen?.total_ordenes > (datosReporte.ventas?.length || 0) && (
+                                        {reporteVisible.resumen?.total_ordenes > (reporteVisible.ventas?.length || 0) && (
                                           <span className="text-[10px] lowercase font-normal text-slate-400 print:text-gray-600 ml-1">
-                                            (mostrando {datosReporte.ventas.length} de {datosReporte.resumen.total_ordenes})
+                                            (mostrando {reporteVisible.ventas.length} de {reporteVisible.resumen.total_ordenes})
                                           </span>
                                         )}
                                       </h4>
@@ -1147,7 +1237,7 @@ export default function RegistroVentas() {
                                             </tr>
                                               </thead>
                                               <tbody className="divide-y divide-slate-800/60 text-slate-200 print:divide-gray-300 print:text-black">
-                                                {(!datosReporte.ventas || datosReporte.ventas.length === 0) ? (
+                                                {(!reporteVisible.ventas || reporteVisible.ventas.length === 0) ? (
                                                   <tr>
                                                     <td colSpan={4} className="py-3 px-3 text-center text-slate-500">
                                                       <div className="py-4">
@@ -1157,7 +1247,7 @@ export default function RegistroVentas() {
                                                     </td>
                                                   </tr>
                                             ) : (
-                              datosReporte.ventas.map((v, vIdx) => (
+                              reporteVisible.ventas.map((v, vIdx) => (
                                             <tr key={vIdx}>
                                               <td className="py-2 px-3 font-mono text-slate-300 print:text-black whitespace-nowrap">
                                                 {v.fecha_venta}
@@ -1198,14 +1288,14 @@ export default function RegistroVentas() {
                                                   </tr>
                                             </thead>
                                             <tbody className="divide-y divide-slate-800/60 text-slate-200 print:divide-gray-300 print:text-black">
-                                              {datosReporte.metodos.length === 0 ? (
+                                              {reporteVisible.metodos.length === 0 ? (
                                                 <tr>
                                                   <td colSpan={3} className="py-3 px-3 text-center text-slate-500">
                                                     Sin registros para los métodos de pago.
                                                   </td>
                                                 </tr>
                                               ) : (
-                                                datosReporte.metodos.map((m, mIdx) => (
+                                                reporteVisible.metodos.map((m, mIdx) => (
                                                   <tr key={mIdx}>
                                                     <td className="py-2 px-3 font-medium">{m.metodo_pago}</td>
                                                     <td className="py-2 px-3 text-center">{m.cantidad}</td>
@@ -1237,14 +1327,14 @@ export default function RegistroVentas() {
                                                     </tr>
                                               </thead>
                                               <tbody className="divide-y divide-slate-800/60 text-slate-200 print:divide-gray-300 print:text-black">
-                                                {datosReporte.topProductos.length === 0 ? (
+                                                {reporteVisible.topProductos.length === 0 ? (
                                                   <tr>
                                                     <td colSpan={3} className="py-3 px-3 text-center text-slate-500">
                                                       Sin ventas registradas de productos en este período.
                                                     </td>
                                                   </tr>
                                                 ) : (
-                                                  datosReporte.topProductos.map((p, pIdx) => (
+                                                  reporteVisible.topProductos.map((p, pIdx) => (
                                                     <tr key={pIdx}>
                                                       <td className="py-2 px-3 font-medium">{p.nombre_producto}</td>
                                                       <td className="py-2 px-3 text-center font-bold text-indigo-400 print:text-black">{p.total_vendido}</td>
@@ -1265,7 +1355,7 @@ export default function RegistroVentas() {
                                   Reporte de venta oficial generado para auditoría interna y administración comercial.
                                 </div>
                               </div>
-              ) : null}
+                )}
                             </div>
 
                             {/* Barra inferior de acciones (no-print) para fácil acceso */}
@@ -1285,10 +1375,11 @@ export default function RegistroVentas() {
                                 <Printer size={16} />
                                 <span>Imprimir / PDF</span>
                               </button>
-                            </div>
-                        </div>
-                      </div>
-      )}
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
                     </div>
                     );
 }
