@@ -1,9 +1,5 @@
--- ======================================================================
--- GENERADOR COMPACTO DE 1,500 REGISTROS EN TODAS LAS TABLAS DEL ERP
--- Menos de 160 líneas de código - Bucle incremental WHILE en HeidiSQL
--- 15,000 registros en total (1,500 en CADA UNA de las 10 tablas del sistema)
--- ======================================================================
 
+--GENERADOR COMPACTO DE 1,500 REGISTROS 
 USE `railway`;
 
 SET FOREIGN_KEY_CHECKS = 0;
