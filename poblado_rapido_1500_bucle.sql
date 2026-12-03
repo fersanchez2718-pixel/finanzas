@@ -4,7 +4,7 @@
 -- 15,000 registros en total (1,500 en CADA UNA de las 10 tablas del sistema)
 -- ======================================================================
 
-USE `railway`; -- Si estás en tu base de datos local de AppServ cambia a: USE `finanzas_bd`;
+USE `railway`;
 
 SET FOREIGN_KEY_CHECKS = 0;
 
@@ -22,7 +22,6 @@ BEGIN
   DECLARE v_precio DECIMAL(10,2);
   DECLARE v_subtotal DECIMAL(10,2);
 
-  -- 1. Limpieza de registros de prueba anteriores (IDs >= 100) para dejar exactamente 1,500 limpios
   DELETE FROM `detalle_venta` WHERE `id_detalle` >= 100;
   DELETE FROM `ventas` WHERE `id_venta` >= 100;
   DELETE FROM `pagos_empleados` WHERE `id_pago` >= 100;
@@ -34,13 +33,10 @@ BEGIN
   DELETE FROM `productos` WHERE `id_producto` >= 100;
   DELETE FROM `materia_prima` WHERE `id_materia_prima` >= 100;
 
-  -- 2. Bucle incremental: 1,500 filas en CADA UNA de las 10 tablas
   WHILE i <= 1500 DO
-    -- Distribución de fechas entre 2025-01-01 y 2026-11-28
     SET v_fecha = DATE_ADD('2025-01-01', INTERVAL FLOOR((i - 1) * 700 / 1500) DAY);
     SET v_metodo = ELT(1 + (i % 4), 'Efectivo', 'Tarjeta de Débito', 'Tarjeta de Crédito', 'Transferencia');
 
-    -- TABLA 1: Materia Prima / Insumos (1,500)
     INSERT INTO `materia_prima` (`id_materia_prima`, `nombre`, `unidad_medida`, `cantidad_disponible`, `costo_unitario`, `estado`, `id_usuario`)
     VALUES (
       1000 + i,
@@ -52,7 +48,6 @@ BEGIN
       4
     );
 
-    -- TABLA 2: Menú de Platillos y Productos (1,500)
     INSERT INTO `productos` (`id_producto`, `nombre_producto`, `descripcion`, `precio`, `estado`, `id_usuario`)
     VALUES (
       1000 + i,
@@ -63,7 +58,6 @@ BEGIN
       4
     );
 
-    -- TABLA 3: Directorio de Proveedores (1,500)
     INSERT INTO `proveedores` (`id_proveedor`, `nombre_comercial`, `razon_social`, `contacto_nombre`, `telefono`, `email`, `direccion`, `categoria_suministro`, `dias_entrega`, `estado`, `notas`, `id_usuario`)
     VALUES (
       1000 + i,
@@ -80,7 +74,6 @@ BEGIN
       4
     );
 
-    -- TABLA 4: Colaboradores / Empleados (1,500)
     INSERT INTO `empleados` (`id_empleado`, `nombre`, `puesto`, `telefono`, `sueldo_diario`, `fecha_ingreso`, `estado`, `experiencia_laboral`, `id_usuario`)
     VALUES (
       1000 + i,
@@ -94,11 +87,9 @@ BEGIN
       4
     );
 
-    -- TABLA 5: Compras de Materia Prima (1,500)
     INSERT INTO `compras_materia_prima` (`id_compra`, `id_materia_prima`, `fecha_compra`, `cantidad`, `costo_total`, `id_usuario`)
     VALUES (1000 + i, 1000 + i, v_fecha, 10 + (i % 30), 200.00 + ((i % 50) * 45.00), 4);
 
-    -- TABLA 6: Desperdicios / Mermas (1,500)
     INSERT INTO `desperdicios` (`id_desperdicio`, `id_materia_prima`, `fecha`, `cantidad_desperdiciada`, `porcentaje_desperdicio`, `motivo`, `id_usuario`)
     VALUES (
       1000 + i, 
@@ -110,7 +101,6 @@ BEGIN
       4
     );
 
-    -- TABLA 7: Gastos Operativos (1,500)
     INSERT INTO `gastos_operativos` (`id_gasto`, `concepto`, `categoria`, `monto`, `fecha_gasto`, `metodo_pago`, `comprobante_referencia`, `notas`, `id_usuario`)
     VALUES (
       1000 + i,
@@ -124,7 +114,6 @@ BEGIN
       4
     );
 
-    -- TABLA 8: Pagos Empleados / Nómina (1,500)
     INSERT INTO `pagos_empleados` (`id_pago`, `id_empleado`, `fecha_pago`, `periodo`, `dias_trabajados`, `sueldo_diario`, `total_pagado`, `metodo_pago`, `bonos`, `deducciones`, `notas`, `id_usuario`)
     VALUES (
       1000 + i,
@@ -141,7 +130,6 @@ BEGIN
       4
     );
 
-    -- TABLAS 9 y 10: Ventas y Detalle de Venta vinculados (1,500 en cada una)
     SET v_prod_id = 1000 + i;
     SET v_cant = 1 + (i % 5);
     SET v_precio = 45.00 + ((i % 30) * 5.00);
@@ -159,15 +147,12 @@ END $$
 
 DELIMITER ;
 
--- 3. Ejecutar el procedimiento para generar los datos en todas las tablas
 CALL PoblarTodasLasTablasERP();
 
--- 4. Eliminar el procedimiento temporal
 DROP PROCEDURE PoblarTodasLasTablasERP;
 
 SET FOREIGN_KEY_CHECKS = 1;
 
--- 5. Consulta de verificación inmediata: Comprobar las 10 tablas del ERP
 SELECT '1. materia_prima' AS tabla, COUNT(*) AS total_registros FROM materia_prima WHERE id_usuario = 4
 UNION ALL SELECT '2. productos (menú)', COUNT(*) FROM productos WHERE id_usuario = 4
 UNION ALL SELECT '3. proveedores', COUNT(*) FROM proveedores WHERE id_usuario = 4

@@ -1,11 +1,11 @@
 const pool = require('../config/db');
 
-// Obtener balance financiero consolidado del usuario autenticado (Ventas reales vs Compras + Gastos Operativos + Nómina)
+// Obtener balance financiero consolidado del usuario autenticado (Ingresos vs Gastos)
 const getBalance = async (req, res) => {
   try {
     const userId = req.userId;
 
-    // 1. Ingresos reales desde ventas
+    // 1. Ingresos
     const [ventas] = await pool.query(
       `SELECT 
         DATE_FORMAT(fecha_venta, '%Y-%m-%d') as fecha,
@@ -17,7 +17,7 @@ const getBalance = async (req, res) => {
       [userId]
     );
 
-    // 2. Gastos reales desde compras_materia_prima
+    // 2. Gastos desde compras_materia_prima
     const [compras] = await pool.query(
       `SELECT 
         DATE_FORMAT(fecha_compra, '%Y-%m-%d') as fecha,

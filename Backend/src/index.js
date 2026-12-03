@@ -6,7 +6,6 @@ require('dotenv').config({ path: path.resolve(__dirname, '../.env') });
 const app = express();
 const port = process.env.PORT || 3000;
 
-// Test DB Connection on startup
 require('./config/db');
 const { seedMateriaPrima } = require('./utils/seed');
 const { optionalAuth } = require('./middleware/auth.middleware');
@@ -24,19 +23,15 @@ const proveedoresRoutes = require('./routes/proveedores.routes');
 const usuariosRoutes = require('./routes/usuarios.routes');
 const dashboardRoutes = require('./routes/dashboard.routes');
 
-// Middleware
 app.use(cors());
 app.use(express.json());
 
-// Routes
 app.get('/api/health', (req, res) => {
   res.json({ status: 'OK', message: 'API funcionando correctamente conectada a Finanzas_BD' });
 });
 
-// Rutas de autenticación y perfil de usuario
 app.use('/api/auth', authRoutes);
 
-// Middleware multi-tenant para aislar datos por usuario
 app.use('/api', optionalAuth);
 
 app.use('/api/materia-prima', materiaPrimaRoutes);
@@ -51,7 +46,6 @@ app.use('/api/proveedores', proveedoresRoutes);
 app.use('/api/usuarios', usuariosRoutes);
 app.use('/api/dashboard', dashboardRoutes);
 
-// Start Server & Seed Initial Data
 app.listen(port, '0.0.0.0', async () => {
   console.log(`Servidor Backend corriendo en http://localhost:${port} (accesible en red local: http://0.0.0.0:${port})`);
   await seedMateriaPrima();
