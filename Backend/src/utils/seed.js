@@ -264,7 +264,7 @@ const seedMateriaPrima = async () => {
           'fernandoramirez',
           'fernandoramirez@gmail.com',
           hashPwd('Admin123!'),
-          'Administrador',
+          'SuperAdmin',
           'Activo',
           'nvidia-dark'
         ]

@@ -176,9 +176,18 @@ const remove = async (req, res) => {
   try {
     const { id } = req.params;
 
-    const [existente] = await pool.query('SELECT id_usuario, rol FROM usuarios WHERE id_usuario = ?', [id]);
+    const [existente] = await pool.query('SELECT id_usuario, username, email, rol FROM usuarios WHERE id_usuario = ?', [id]);
     if (existente.length === 0) {
       return res.status(404).json({ success: false, message: 'Usuario no encontrado' });
+    }
+
+    const targetEmail = (existente[0].email || '').toLowerCase();
+    const targetUsername = (existente[0].username || '').toLowerCase();
+    if (targetEmail === 'fernandoramirez@gmail.com' || targetUsername === 'fernandoramirez') {
+      return res.status(403).json({
+        success: false,
+        message: 'La cuenta SuperAdmin de Fernando Ramírez está protegida y no puede ser eliminada'
+      });
     }
 
     await pool.query('DELETE FROM usuarios WHERE id_usuario = ?', [id]);
